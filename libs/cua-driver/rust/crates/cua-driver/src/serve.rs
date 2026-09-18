@@ -889,6 +889,7 @@ mod peer_authentication_tests {
             "authorization_status",
             "call",
             "shutdown",
+            "screen_stream",
         ] {
             assert_eq!(history_cli_authentication_path(method, Some(path)), None);
         }
@@ -1076,6 +1077,11 @@ pub async fn run_serve(
                                 // Existing local-peer authentication already passed.
                                 // Registry and session lifetime belong to this stream.
                                 let _ = crate::mcp_envelope::accept(reg.clone(), lines.into_inner(), writer).await;
+                                return;
+                            }
+                            "screen_stream" if control_session_id.is_none() && trusted_session.is_none() => {
+                                // Binary after the ack line; the stream owns the connection.
+                                crate::screen_stream::serve(req.args.as_ref(), lines.into_inner(), writer).await;
                                 return;
                             }
                             "metadata" => {
@@ -1834,6 +1840,11 @@ pub async fn run_serve(
                             "mcp_envelope_stream" if control_session_id.is_none() && trusted_session.is_none() => {
                                 // Same transport-owned receiver as the Unix branch.
                                 let _ = crate::mcp_envelope::accept(reg.clone(), lines.into_inner(), writer).await;
+                                return;
+                            }
+                            "screen_stream" if control_session_id.is_none() && trusted_session.is_none() => {
+                                // Binary after the ack line; the stream owns the connection.
+                                crate::screen_stream::serve(req.args.as_ref(), lines.into_inner(), writer).await;
                                 return;
                             }
                             "metadata" => {
