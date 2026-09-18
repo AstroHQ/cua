@@ -30,6 +30,7 @@ mod private_worker;
 mod proxy;
 mod release_channel;
 mod responsibility;
+mod screen_stream;
 mod sdk_adapter;
 mod serve;
 mod skills;
@@ -756,6 +757,10 @@ fn main() {
             let sp = socket.unwrap_or_else(serve::default_socket_path);
             serve::run_sessions_list_cmd(&sp, json);
         }
+        cli::Command::ScreenStream { args, socket } => {
+            let sp = socket.unwrap_or_else(serve::default_socket_path);
+            std::process::exit(screen_stream::run_screen_stream_cmd(args, &sp));
+        }
         cli::Command::Recording {
             subcommand,
             args,
@@ -1034,6 +1039,10 @@ fn main() -> anyhow::Result<()> {
             let sp = socket.unwrap_or_else(serve::default_socket_path);
             serve::run_sessions_list_cmd(&sp, json);
             return Ok(());
+        }
+        cli::Command::ScreenStream { args, socket } => {
+            let sp = socket.unwrap_or_else(serve::default_socket_path);
+            std::process::exit(screen_stream::run_screen_stream_cmd(args, &sp));
         }
         cli::Command::Recording {
             subcommand,

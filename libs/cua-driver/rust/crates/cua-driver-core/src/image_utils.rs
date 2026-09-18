@@ -288,6 +288,33 @@ pub fn encode_bgra_to_png(bgra: &[u8], w: u32, h: u32) -> Result<Vec<u8>> {
     encode_rgba_to_png(&rgba, w, h)
 }
 
+/// JPEG-encode a BGRA buffer with `bytes_per_row` stride (CVPixelBuffer rows are padded).
+pub fn encode_bgra_to_jpeg(
+    bgra: &[u8],
+    w: u32,
+    h: u32,
+    bytes_per_row: usize,
+    quality: u8,
+) -> Result<Vec<u8>> {
+    let (wu, hu) = (w as usize, h as usize);
+    if bytes_per_row < wu * 4 || bgra.len() < bytes_per_row * hu {
+        bail!(
+            "bgra buffer too small for {w}x{h} stride {bytes_per_row}: {} bytes",
+            bgra.len()
+        );
+    }
+    let mut rgb = Vec::with_capacity(wu * hu * 3);
+    for row in bgra.chunks_exact(bytes_per_row).take(hu) {
+        for px in row[..wu * 4].chunks_exact(4) {
+            rgb.extend_from_slice(&[px[2], px[1], px[0]]);
+        }
+    }
+    let mut out = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+    enc.encode(&rgb, w, h, ColorType::Rgb8.into())?;
+    Ok(out)
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────
 
 #[cfg(test)]

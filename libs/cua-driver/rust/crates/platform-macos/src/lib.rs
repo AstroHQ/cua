@@ -34,6 +34,9 @@ pub mod permissions;
 pub mod pip;
 #[cfg(target_os = "macos")]
 pub mod recording_hooks;
+
+#[cfg(target_os = "macos")]
+pub mod screen_stream;
 #[cfg(target_os = "macos")]
 pub mod session;
 #[cfg(target_os = "macos")]
@@ -42,6 +45,9 @@ pub mod terminal;
 pub mod tools;
 #[cfg(target_os = "macos")]
 pub mod video_sckit;
+
+#[cfg(target_os = "macos")]
+mod vt_ffi;
 #[cfg(target_os = "macos")]
 pub mod window_change_detector;
 #[cfg(target_os = "macos")]

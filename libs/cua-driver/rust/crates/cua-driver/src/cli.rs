@@ -99,6 +99,11 @@ pub enum Command {
         args: Vec<String>,
         socket: Option<String>,
     },
+    /// `cua-driver screen-stream` — raw framed jpeg/h264 frames on stdout until stdout closes.
+    ScreenStream {
+        args: serde_json::Value,
+        socket: Option<String>,
+    },
     History {
         subcommand: String,
         args: Vec<String>,
@@ -309,6 +314,7 @@ fn finite_command_name_from_args(args: &[String]) -> Option<&'static str> {
         Some("status") => Some("status"),
         Some("sessions") => Some("sessions"),
         Some("recording") => Some("recording"),
+        Some("screen-stream") => Some("screen_stream"),
         Some("history") => Some("history"),
         Some("dump-docs") => Some("dump_docs"),
         Some("update") => Some("update"),
@@ -564,6 +570,14 @@ pub fn parse_command() -> Command {
         println!("  cua-driver revoke --all           Stop and revoke every live session.");
         println!("                                      Revocation is deny-only and never needs a token.");
         println!();
+        println!("screen stream (macOS only):");
+        println!("  cua-driver screen-stream [--format jpeg|h264] [--fps N] [--max-dim N]");
+        println!("                           [--quality N] [--bitrate-kbps N] [--socket <path>]");
+        println!(
+            "                           Ack line to stderr, then framed frames on stdout until"
+        );
+        println!("                           stdout closes: u32 be len, u64 be unix ms, u8 flags, payload.");
+        println!();
         println!("mcp options:");
         println!("  --direct                Own the runtime in this MCP process. On macOS this");
         println!("                          deliberately attributes TCC to the invoking host.");
@@ -808,6 +822,10 @@ pub fn parse_command() -> Command {
                 socket,
             }
         }
+        Some("screen-stream") => Command::ScreenStream {
+            args: screen_stream_args(&args),
+            socket,
+        },
         Some("history") => {
             let subcommand = pos.next().unwrap_or("status").to_string();
             let rest: Vec<String> = pos.map(str::to_owned).collect();
@@ -1036,6 +1054,37 @@ fn parse_expected_stop_pid(args: &[String], command: Option<&str>) -> Option<u32
 }
 
 /// Return the value of `--flag value` from argv, or `None`.
+/// Only flags the user passed go into the request, so the daemon applies its own defaults.
+fn screen_stream_args(args: &[String]) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    if let Some(format) = flag_value(args, "--format") {
+        if !matches!(format.as_str(), "jpeg" | "h264") {
+            eprintln!("screen-stream: --format must be jpeg or h264");
+            process::exit(64);
+        }
+        out.insert("format".into(), format.into());
+    }
+    for (flag, key) in [
+        ("--fps", "fps"),
+        ("--max-dim", "max_dim"),
+        ("--quality", "quality"),
+        ("--bitrate-kbps", "bitrate_kbps"),
+    ] {
+        if let Some(value) = flag_value(args, flag) {
+            match value.parse::<u64>() {
+                Ok(number) => {
+                    out.insert(key.into(), number.into());
+                }
+                Err(_) => {
+                    eprintln!("screen-stream: {flag} expects a non-negative integer");
+                    process::exit(64);
+                }
+            }
+        }
+    }
+    serde_json::Value::Object(out)
+}
+
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -1885,6 +1934,16 @@ pub fn build_manifest() -> serde_json::Value {
             { "name": "manifest",
               "description": "Emit this machine-readable description of the CLI surface.",
               "args": [ { "name": "--pretty", "type": "flag", "description": "Pretty-print the JSON." } ] },
+            { "name": "screen-stream",
+              "description": "Stream the main display as framed jpeg or h264 frames on stdout (macOS only).",
+              "args": [
+                  { "name": "--format", "type": "string", "description": "jpeg (default) or h264." },
+                  { "name": "--fps", "type": "string", "description": "Frames per second, 1-15. Default: 5." },
+                  { "name": "--max-dim", "type": "string", "description": "Longest side in pixels, 0 = native. Default: 1280." },
+                  { "name": "--quality", "type": "string", "description": "jpeg quality, 20-90. Default: 60." },
+                  { "name": "--bitrate-kbps", "type": "string", "description": "h264 average bitrate. Default: 1500." },
+                  { "name": "--socket", "type": "string", "description": "Override the daemon socket path." }
+              ] },
             { "name": "recording",
               "description": "Recording sub-API: start | stop | status | render.",
               "args": [
@@ -3982,6 +4041,22 @@ fn cli_docs_json() -> serde_json::Value {
                 "discussion": "Supported clients include claude, codex, cursor, antigravity, openclaw, opencode, hermes, pi, prime-agent, qwen, droid, and zcode.",
                 "arguments": no_args,
                 "options": [{"name":"client","short_name":null,"help":"Client name to print configuration for.","type":"String","default_value":null,"is_optional":true}],
+                "flags": no_flags,
+                "subcommands": no_subcommands
+            },
+            {
+                "name": "screen-stream",
+                "abstract": "Stream the main display as framed jpeg or h264 frames on stdout.",
+                "discussion": "macOS only. Prints the daemon ack line to stderr, then copies the binary frame stream to stdout until stdout closes.",
+                "arguments": no_args,
+                "options": [
+                    {"name":"format","short_name":null,"help":"jpeg (default) or h264.","type":"String","default_value":"jpeg","is_optional":true},
+                    {"name":"fps","short_name":null,"help":"Frames per second, 1-15.","type":"Int","default_value":5,"is_optional":true},
+                    {"name":"max-dim","short_name":null,"help":"Longest side in pixels, 0 keeps the native size.","type":"Int","default_value":1280,"is_optional":true},
+                    {"name":"quality","short_name":null,"help":"jpeg quality, 20-90.","type":"Int","default_value":60,"is_optional":true},
+                    {"name":"bitrate-kbps","short_name":null,"help":"h264 average bitrate.","type":"Int","default_value":1500,"is_optional":true},
+                    {"name":"socket","short_name":null,"help":"Override the daemon socket or named-pipe path.","type":"String","default_value":null,"is_optional":true}
+                ],
                 "flags": no_flags,
                 "subcommands": no_subcommands
             },

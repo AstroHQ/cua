@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod screen_stream;
+
 /// Versioned identity returned by the daemon before an imported SDK or an MCP
 /// proxy is allowed to treat an endpoint as ready.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
