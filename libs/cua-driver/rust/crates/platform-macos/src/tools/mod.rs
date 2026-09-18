@@ -10,6 +10,7 @@ mod hotkey;
 mod invoke_menu;
 mod kill_app;
 mod launch_app;
+mod list_alerts;
 mod list_apps;
 mod list_windows;
 mod press_key;
@@ -912,6 +913,7 @@ pub fn register_all(
 
     registry.register(Box::new(list_apps::ListAppsTool));
     registry.register(Box::new(list_windows::ListWindowsTool));
+    registry.register(Box::new(list_alerts::ListAlertsTool));
     registry.register(Box::new(get_window_state::GetWindowStateTool::new(
         state.clone(),
     )));

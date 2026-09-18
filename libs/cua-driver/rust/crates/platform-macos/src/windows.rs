@@ -88,14 +88,48 @@ pub(crate) fn visible_windows_with_space_snapshot() -> WindowEnumeration {
 /// Enumerate windows on every CGWindow layer, including the accessory layers
 /// (`layer != 0`) that [`all_windows`] hides.
 ///
-/// Only used to answer "does this CGWindowID exist, and who owns it?" — the
+/// Used to answer "does this CGWindowID exist, and who owns it?" — the
 /// question `list_windows` must NOT answer, because surfacing tooltips,
 /// popovers, the Dock and every NSMenu window would swamp callers. Keeping the
 /// layer filter on enumeration and off identity lookup is what lets
 /// `get_window_state` tell "no such window" apart from "exists, but is not a
-/// layer-0 window" (issue #2237).
-fn all_windows_any_layer() -> Vec<WindowInfo> {
+/// layer-0 window" (issue #2237). `list_alerts` is the one tool that reports
+/// the elevated layers, and it filters layer 0 back out itself.
+pub(crate) fn all_windows_any_layer() -> Vec<WindowInfo> {
     enumerate_windows(kCGWindowListExcludeDesktopElements, LayerFilter::AnyLayer).windows
+}
+
+/// On-screen windows on every layer. The `list_alerts` default: a live alert is
+/// almost always on-screen, and skipping off-screen ones drops a lot of noise.
+pub(crate) fn visible_windows_any_layer() -> Vec<WindowInfo> {
+    enumerate_windows(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        LayerFilter::AnyLayer,
+    )
+    .windows
+}
+
+/// Best-effort name for a raw `kCGWindowLayer` value.
+///
+/// Values follow the well-known CoreGraphics / AppKit window levels
+/// (`kCGModalPanelWindowLevel = 8`, `kCGPopUpMenuWindowLevel = 101`, ...). Apps
+/// can pick arbitrary levels, so unknown values fall through to "elevated".
+/// `modal_panel` is almost always a real dialog; `popup_menu` / `main_menu` are
+/// transient UI.
+pub(crate) fn classify_layer(layer: i32) -> &'static str {
+    match layer {
+        l if l < 0 => "below_normal",
+        0 => "normal",
+        1..=3 => "floating",
+        4..=8 => "modal_panel",
+        9..=19 => "utility",
+        20 => "dock",
+        21..=24 => "main_menu",
+        25 => "status",
+        101 => "popup_menu",
+        l if l >= 1000 => "overlay",
+        _ => "elevated",
+    }
 }
 
 /// Which CGWindow layers an enumeration admits.
@@ -402,6 +436,23 @@ pub fn resolve_main_window_id(pid: i32) -> anyhow::Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classify_layer_known_levels() {
+        assert_eq!(classify_layer(0), "normal");
+        assert_eq!(classify_layer(3), "floating");
+        // NSAlert / TCC prompts
+        assert_eq!(classify_layer(8), "modal_panel");
+        assert_eq!(classify_layer(20), "dock");
+        // menu-bar extras
+        assert_eq!(classify_layer(25), "status");
+        assert_eq!(classify_layer(101), "popup_menu");
+        // Notification Center backing windows
+        assert_eq!(classify_layer(-2147483601), "below_normal");
+        // cursor / screensaver / WindowServer overlays
+        assert_eq!(classify_layer(2147483630), "overlay");
+        assert_eq!(classify_layer(50), "elevated");
+    }
 
     #[test]
     fn cg_front_to_back_order_normalizes_to_higher_is_frontmost() {
